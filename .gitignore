@@ -1,0 +1,61 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Playwright MCP artifacts
+.playwright-mcp/
+
+# Playwright e2e
+/test-results/
+/playwright-report/
+/playwright/.cache/
+e2e/.auth/
+
+# Auditoria (e2e/_auditoria.spec.ts): o relatório auditoria/auditoria.md é
+# versionado como evidência; os parciais, as capturas e a galeria são
+# regeneráveis e pesados.
+/auditoria/parciais/
+/auditoria/telas/
+/auditoria/galeria.html
+
+# Segredos locais (senha do E2E etc.) ficam fora do git.
+# O `.env` NÃO pode ser ignorado: ele só tem a URL e a chave pública do backend,
+# e a Lovable o regenera e commita em cada remix. Com ele ignorado, o remix
+# nascia sem `.env` no repositório e o app publicado saía sem backend
+# (achado de 17/09/2026; a Gestão de RH nunca teve esse problema porque não
+# ignorava o arquivo).
+.env.local
+.env.*.local
+
+# Docs de planejamento de sprint: ficam no disco para referência, fora do
+# versionamento. Evita que `git add -A` os varra para dentro de commits de
+# código. Nota: FLOWCRM2_SPRINT7_MULTICANAL_ZERNIO.md já estava versionado antes
+# desta regra e continua rastreado — .gitignore não desrastreia o que já entrou.
+FLOWCRM2_SPRINT*.md
+
+# Spec OpenAPI do Zernio (39k linhas, referência de consulta).
+zernio-api-openapi.yaml
+
+# artefato local do supabase cli
+supabase/.temp/
