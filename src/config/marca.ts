@@ -25,7 +25,7 @@ export interface Marca {
 }
 
 export const MARCA: Marca = {
-  nome: "Flow CRM",
+  nome: "B Branding",
   descricao: "CRM com WhatsApp, e-mail e IA para a equipe comercial.",
   logo: { clara: null, escura: null },
 };

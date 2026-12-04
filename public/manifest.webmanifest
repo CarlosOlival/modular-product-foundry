@@ -1,14 +1,14 @@
 {
-  "name": "Flow CRM",
-  "short_name": "Flow CRM",
+  "name": "B Branding",
+  "short_name": "B Branding",
   "description": "CRM com WhatsApp, e-mail e IA para a equipe comercial.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "lang": "pt-BR",
-  "theme_color": "#0A1F3B",
-  "background_color": "#0A1F3B",
+  "theme_color": "#6B4320",
+  "background_color": "#F3E7D8",
   "icons": [
     {
       "src": "/pwa-192.png",
@@ -27,12 +27,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "/pwa-icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ],
   "id": "/",

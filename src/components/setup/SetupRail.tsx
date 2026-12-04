@@ -1,6 +1,6 @@
 import { Bot, Building2, Check, Flag, Kanban, LayoutGrid, Mail, MessageCircle, Mic, Package, UserPlus, Users, type LucideIcon } from "lucide-react";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { SubidoLogo } from "@/components/brand/subido-logo";
+import logoBBranding from "@/assets/logo_b_branding.jpeg.asset.json";
 import { cn } from "@/lib/utils";
 import type { SETUP_STEPS, SetupStepKey } from "@/hooks/useSetup";
 
@@ -51,7 +51,7 @@ export function SetupRail({ etapas, atual, feitas, puladas, pct, onIr }: SetupRa
     >
       <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-white/5 blur-2xl" />
       <div className="relative">
-        <SubidoLogo height={22} animate="intro" loopEvery={12000} tone="inverse" title="subido AI" />
+        <img src={logoBBranding.url} alt="B Branding" className="h-10 w-10 rounded-full" />
         <p className="mt-4 text-[0.6875rem] font-medium uppercase tracking-[0.12em] text-white/55">Configuração inicial</p>
         <DialogTitle className="mt-1 text-lg font-medium leading-snug tracking-[-0.01em] text-white">
           Seu CRM atendendo pelo WhatsApp

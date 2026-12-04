@@ -17,7 +17,6 @@ const APP_SHELL = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
-  "/pwa-icon.svg",
   "/pwa-192.png",
   "/pwa-512.png",
 ];
