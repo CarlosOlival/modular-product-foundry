@@ -40,6 +40,8 @@ const MAX_TITULO = 120;
 const INTENCAO_CONFIRMAR = /(confirm|pode marcar|pode agendar|fechad|combinad|marca(r|do)? (pra|para|no|na|às|as|dia)|t[aá] bom|tudo bem|beleza|perfeito|ok|sim|isso|serve|funciona|agend|\d{1,2}[:h]\d{0,2}|\d{1,2}\/\d{1,2})/;
 const INTENCAO_CANCELAR = /(cancel|desmarc|n[aã]o vou|n[aã]o consigo|n[aã]o d[aá]|desist|deixa pra|deixa para|remarc|adiar|outro dia)/;
 const MENSAGENS_EVIDENCIA = 6;
+const MENSAGENS_CONFIRMACAO_CURTA = 3;
+const CONFIRMACAO_CURTA = /^(ok|okay|sim|pode|isso|isso mesmo|claro|certo|fechado|combinado|perfeito|beleza|blz|confirmo|confirmado|confirma|pode confirmar|pode agendar|pode marcar|pode ser|ta bom|tudo bem|otimo|show)( sim| por favor| obrigad[oa])*$/;
 const DURACAO_MIN = 15;
 const DURACAO_MAX = 240;
 
@@ -128,6 +130,10 @@ export function validarPedido(
 
 // --- Evidência literal ---------------------------------------------------------
 
+function semPontuacao(t: string): string {
+  return t.replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
 function normalizar(t: string): string {
   return t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
@@ -139,6 +145,11 @@ function normalizar(t: string): string {
  */
 export function evidenciaConfere(evidencia: unknown, mensagensDoLead: string[], acao: "confirmar" | "cancelar" = "confirmar"): boolean {
   const e = normalizar(String(evidencia ?? ""));
+  // Resposta curta ("ok", "sim", "pode") vale quando é a mensagem inteira do
+  // lead, entre as últimas: é como o cliente responde a "posso confirmar?".
+  if (acao === "confirmar" && CONFIRMACAO_CURTA.test(semPontuacao(e))) {
+    return mensagensDoLead.slice(-MENSAGENS_CONFIRMACAO_CURTA).some((m) => semPontuacao(normalizar(m)) === semPontuacao(e));
+  }
   if (e.length < MIN_EVIDENCIA) return false;
   const intencao = acao === "cancelar" ? INTENCAO_CANCELAR : INTENCAO_CONFIRMAR;
   if (!intencao.test(e)) return false;
@@ -469,7 +480,12 @@ export async function executarFerramentaAgenda(admin: SupabaseClient, amb: Ambie
 
   const exigeEvidencia = politica.require_literal_confirmation;
   if (exigeEvidencia && !evidenciaConfere(args.evidencia, amb.mensagensDoLead, nome === "cancelar_reuniao" ? "cancelar" : "confirmar")) {
-    return JSON.stringify({ ok: false, codigo: "explicit_confirmation_required", instrucao: "Antes de agir, peça ao cliente para confirmar claramente (dia, horário ou o cancelamento) e use a frase exata dele em `evidencia`." });
+    // Recusa registrada: sem isto a tentativa não deixava rastro nenhum.
+    console.error(`[agenda] ${nome} recusada (explicit_confirmation_required); conversa ${amb.conversationId ?? "sem conversa"}; evidência com ${String(args.evidencia ?? "").length} caracteres.`);
+    return JSON.stringify(await acaoAuditada(admin, amb, nome, args, () => Promise.resolve({
+      ok: false, codigo: "explicit_confirmation_required",
+      resultado: { ok: false, codigo: "explicit_confirmation_required", instrucao: "Antes de agir, peça ao cliente para confirmar claramente (dia, horário ou o cancelamento) e use a frase exata dele em `evidencia`." },
+    })));
   }
 
   if (nome === "agendar_reuniao") {

@@ -100,3 +100,16 @@ Deno.test("falha do calendário externo usa o grant atual, registra o erro e nã
     globalThis.fetch = fetchOriginal;
   }
 });
+
+Deno.test("confirmação curta do cliente (ok, sim, pode) vale como evidência", () => {
+  const historico = ["Agendar reunião para segunda", "17h", "Pode", "Ok"];
+  assertEquals(evidenciaConfere("Ok", historico), true);
+  assertEquals(evidenciaConfere("Pode", historico), true);
+  assertEquals(evidenciaConfere("Sim", ["17h", "Sim!"]), true);
+  // Precisa ser a mensagem inteira do cliente, e recente.
+  assertEquals(evidenciaConfere("Sim", historico), false);
+  assertEquals(evidenciaConfere("ok", ["ok", "a", "b", "c"]), false);
+  assertEquals(evidenciaConfere("ok", ["não sei, ok talvez"]), false);
+  // Não vale para cancelar.
+  assertEquals(evidenciaConfere("Ok", historico, "cancelar"), false);
+});
