@@ -110,6 +110,8 @@ export interface PedidoIA {
   executarFerramenta?: ExecutorFerramenta;
   /** Obriga o modelo a chamar alguma ferramenta na primeira rodada (antes de responder). */
   exigirFerramenta?: boolean;
+  /** Exige uma ferramenta específica na primeira rodada (recuperação de ação ausente). */
+  forcarFerramenta?: string;
   /**
    * Organização dona da chamada. Com ela, as chaves próprias cadastradas em
    * Integrações entram na frente da fila; sem ela, só as chaves do projeto.
@@ -210,7 +212,9 @@ async function viaAnthropic(p: PedidoIA, apiKey: string, limiteMs?: number): Pro
               // para o cliente no WhatsApp).
               ...(rodada >= MAX_RODADAS_FERRAMENTA
                 ? { tool_choice: { type: "none" } }
-                : p.exigirFerramenta && rodada === 0 ? { tool_choice: { type: "any" } } : {}),
+                : p.forcarFerramenta && rodada === 0
+                  ? { tool_choice: { type: "tool", name: p.forcarFerramenta } }
+                  : p.exigirFerramenta && rodada === 0 ? { tool_choice: { type: "any" } } : {}),
             }
           : {}),
         messages,
@@ -277,7 +281,9 @@ async function viaCompativel(
               // Última rodada: só texto (ver viaAnthropic).
               ...(rodada >= MAX_RODADAS_FERRAMENTA
                 ? { tool_choice: "none" }
-                : p.exigirFerramenta && rodada === 0 ? { tool_choice: "required" } : {}),
+                : p.forcarFerramenta && rodada === 0
+                  ? { tool_choice: { type: "function", function: { name: p.forcarFerramenta } } }
+                  : p.exigirFerramenta && rodada === 0 ? { tool_choice: "required" } : {}),
             }
           : {}),
       }),

@@ -27,7 +27,7 @@ import { dentroDoHorario } from "../_shared/horario.ts";
 import { instrucaoDaOrigem, perfilDaOrigem } from "../_shared/perfilOrigem.ts";
 import { contaDaConversa, instrucaoDaConta, zernioAccountIdDaConta } from "../_shared/canal.ts";
 import { FERRAMENTAS_CONHECIMENTO, blocoDeVerdade, buscarConhecimento, carregarFatosCanonicos, registrarDuvida } from "../_shared/conhecimento.ts";
-import { FERRAMENTAS_AGENDA, agendamentoFoiSalvo, carregarPolitica, confirmacaoAgendaPermitida, executarFerramentaAgenda, fusoDaOrg, instrucaoAgenda } from "../_shared/agenda.ts";
+import { FERRAMENTAS_AGENDA, acaoDaAfirmacaoAgenda, agendamentoFoiSalvo, carregarPolitica, confirmacaoAgendaPermitida, executarFerramentaAgenda, fusoDaOrg, instrucaoAgenda } from "../_shared/agenda.ts";
 import { blocoDoLead, lerMemoria } from "../_shared/leadState.ts";
 import { gravarMensagemDoCrm } from "../_shared/envioDoCrm.ts";
 
@@ -831,7 +831,7 @@ Deno.serve(async (req) => {
       });
     };
 
-    const { texto } = await chamarIA({
+    const parametrosIA: Parameters<typeof chamarIA>[0] = {
       organizacao: { admin, orgId: conversation.org_id },
       tarefa: "chat",
       maxTokens: 1024,
@@ -839,13 +839,33 @@ Deno.serve(async (req) => {
       messages,
       tools,
       executarFerramenta,
-    });
-    let reply = texto.trim();
+    };
+    let reply = (await chamarIA(parametrosIA)).texto.trim();
 
     if (!reply) return json({ skipped: "IA não gerou resposta" });
 
-    // A instrução no prompt não basta: se o modelo afirmar sucesso sem uma
-    // gravação com id nesta rodada, a mensagem não sai como confirmação.
+    // Se o modelo afirmou sucesso sem chamar a ferramenta, repete uma vez com
+    // a ação correspondente obrigatória. A trava abaixo continua valendo caso
+    // a ferramenta recuse ou a gravação falhe.
+    const acaoAusente = agendaLigada && !confirmacaoAgendaPermitida(reply, salvamentosAgenda)
+      ? acaoDaAfirmacaoAgenda(reply)
+      : null;
+    if (acaoAusente) {
+      console.error(`[ai-reply] ${acaoAusente} ausente; tentando novamente com a ferramenta obrigatória; conversa ${conversation.id}.`);
+      try {
+        reply = (await chamarIA({
+          ...parametrosIA,
+          system: `${knowledge}\nRECUPERAÇÃO OBRIGATÓRIA: você afirmou uma alteração na agenda sem executá-la. Agora chame ${acaoAusente} antes de responder. Não confirme se o resultado não tiver ok: true e reuniao_id.`,
+          forcarFerramenta: acaoAusente,
+        })).texto.trim();
+      } catch (e) {
+        console.error(`[ai-reply] recuperação de ${acaoAusente} falhou: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+
+    if (!reply) return json({ skipped: "IA não gerou resposta após recuperação da agenda" });
+
+    // Trava determinística fora do modelo: texto de sucesso exige gravação com id.
     if (agendaLigada && !confirmacaoAgendaPermitida(reply, salvamentosAgenda)) {
       console.error(`[ai-reply] confirmação de agenda bloqueada sem reunião salva; conversa ${conversation.id}, mensagem ${lastInbound?.id ?? "desconhecida"}.`);
       reply = "Não consegui concluir a alteração na agenda agora. Vou verificar com a equipe e retorno por aqui.";

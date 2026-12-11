@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { POLITICA_PADRAO, agendamentoFoiSalvo, confirmacaoAgendaPermitida, evidenciaConfere, instanteNoFuso, partesNoFuso, sincronizarComCalendario, validarPedido } from "./agenda.ts";
+import { POLITICA_PADRAO, acaoDaAfirmacaoAgenda, agendamentoFoiSalvo, confirmacaoAgendaPermitida, evidenciaConfere, instanteNoFuso, partesNoFuso, sincronizarComCalendario, validarPedido } from "./agenda.ts";
 
 const FUSO = "America/Sao_Paulo";
 
@@ -44,6 +44,10 @@ Deno.test("confirmação de agenda só passa depois de resultado salvo com id", 
   assertEquals(agendamentoFoiSalvo(JSON.stringify({ ok: true, reuniao_id: "reuniao-1" })), true);
   assertEquals(agendamentoFoiSalvo(JSON.stringify({ ok: true })), false);
   assertEquals(agendamentoFoiSalvo(JSON.stringify({ ok: false, motivo: "falha ao gravar" })), false);
+  assertEquals(acaoDaAfirmacaoAgenda("Nova reunião agendada para 22/12."), "agendar_reuniao");
+  assertEquals(acaoDaAfirmacaoAgenda("Reunião remarcada para amanhã."), "remarcar_reuniao");
+  assertEquals(acaoDaAfirmacaoAgenda("Reunião cancelada."), "cancelar_reuniao");
+  assertEquals(acaoDaAfirmacaoAgenda("Posso confirmar o agendamento?"), null);
 });
 
 Deno.test("falha do calendário externo usa o grant atual, registra o erro e não apaga a reunião", async () => {

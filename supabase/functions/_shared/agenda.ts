@@ -162,11 +162,20 @@ export function agendamentoFoiSalvo(resultado: string): boolean {
   }
 }
 
+export type AcaoDeAgenda = "agendar_reuniao" | "remarcar_reuniao" | "cancelar_reuniao";
+
+/** Identifica qual gravação uma afirmação de sucesso deveria ter executado. */
+export function acaoDaAfirmacaoAgenda(texto: string): AcaoDeAgenda | null {
+  const t = normalizar(texto);
+  if (/\bremarcad[oa]s?\b/.test(t)) return "remarcar_reuniao";
+  if (/\bcancelad[oa]s?\b/.test(t)) return "cancelar_reuniao";
+  if (/\bagendad[oa]s?\b|\bmarcad[oa]s?\b/.test(t) || (/confirmad[oa]s?\b/.test(t) && /reuniao|agendamento|horario/.test(t))) return "agendar_reuniao";
+  return null;
+}
+
 /** Detecta afirmações de agenda concluída, não perguntas como "posso confirmar?". */
 export function afirmaAlteracaoDeAgenda(texto: string): boolean {
-  const t = normalizar(texto);
-  return /\bagendad[oa]s?\b|\bremarcad[oa]s?\b|\bcancelad[oa]s?\b|\bmarcad[oa]s?\b/.test(t)
-    || (/confirmad[oa]s?\b/.test(t) && /reuniao|agendamento|horario/.test(t));
+  return acaoDaAfirmacaoAgenda(texto) !== null;
 }
 
 /** Trava determinística fora do modelo: texto de sucesso exige uma gravação nesta rodada. */

@@ -159,3 +159,46 @@ Deno.test("ferramentas: no limite de rodadas o modelo responde em texto (Anthrop
     assertEquals((f.corpos.at(-1)?.tool_choice as { type?: string })?.type, "none");
   } finally { f.desfazer(); }
 });
+
+Deno.test("recuperação da agenda obriga agendar_reuniao na primeira rodada", async () => {
+  for (const formato of ["anthropic", "compativel"] as const) {
+    const original = globalThis.fetch;
+    const corpos: Record<string, unknown>[] = [];
+    let execucoes = 0;
+    globalThis.fetch = (async (_e: string | URL | Request, init?: RequestInit) => {
+      const corpo = JSON.parse(String(init?.body ?? "{}"));
+      corpos.push(corpo);
+      if (corpos.length === 1 && formato === "anthropic") {
+        return new Response(JSON.stringify({ stop_reason: "tool_use", content: [{ type: "tool_use", id: "a1", name: "agendar_reuniao", input: { data: "2026-12-22", hora: "16:00", evidencia: "Ok" } }] }), { status: 200 });
+      }
+      if (corpos.length === 1) {
+        return new Response(JSON.stringify({ choices: [{ message: { content: null, tool_calls: [{ id: "a1", function: { name: "agendar_reuniao", arguments: "{\"data\":\"2026-12-22\",\"hora\":\"16:00\",\"evidencia\":\"Ok\"}" } }] } }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify(formato === "anthropic"
+        ? { stop_reason: "end_turn", content: [{ type: "text", text: "Reunião salva." }] }
+        : { choices: [{ message: { content: "Reunião salva." } }] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const alvo: AlvoIA = formato === "anthropic"
+        ? { provedor: "anthropic", apiKey: "k", origem: "organizacao" }
+        : { provedor: "gateway", apiKey: "k", origem: "projeto" };
+      const r = await chamarComFila({
+        ...pedido,
+        tools: [{ name: "agendar_reuniao", description: "salva a reunião", parameters: { type: "object", properties: {} } }],
+        forcarFerramenta: "agendar_reuniao",
+        executarFerramenta: (nome) => {
+          execucoes++;
+          assertEquals(nome, "agendar_reuniao");
+          return Promise.resolve(JSON.stringify({ ok: true, reuniao_id: "r1" }));
+        },
+      }, [alvo]);
+      assertEquals(r.texto, "Reunião salva.");
+      assertEquals(execucoes, 1);
+      assertEquals(corpos[0].tool_choice, formato === "anthropic"
+        ? { type: "tool", name: "agendar_reuniao" }
+        : { type: "function", function: { name: "agendar_reuniao" } });
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+});
