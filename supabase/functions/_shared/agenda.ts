@@ -88,6 +88,19 @@ export function instanteNoFuso(data: string, hora: string, fuso: string): Date |
   return new Date(palpite);
 }
 
+/**
+ * O modelo às vezes manda o dia e o mês certos com um ano anterior. Um ano
+ * passado nunca é um pedido válido: usa a próxima ocorrência desse dia e mês.
+ */
+export function corrigirAno(data: string, fuso: string, agora = new Date()): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(data);
+  if (!m) return data;
+  const hoje = partesNoFuso(agora, fuso);
+  if (Number(m[1]) >= hoje.ano) return data;
+  const jaPassou = Number(m[2]) < hoje.mes || (Number(m[2]) === hoje.mes && Number(m[3]) < hoje.dia);
+  return `${jaPassou ? hoje.ano + 1 : hoje.ano}-${m[2]}-${m[3]}`;
+}
+
 export function formatarQuando(d: Date, fuso: string): string {
   return new Intl.DateTimeFormat("pt-BR", { timeZone: fuso, weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(d);
 }
@@ -469,6 +482,15 @@ export async function executarFerramentaAgenda(admin: SupabaseClient, amb: Ambie
   const politica = await carregarPolitica(admin, amb.orgId);
   const fuso = await fusoDaOrg(admin, amb.orgId);
   const donoId = politica.default_owner_id;
+  args = { ...args };
+  for (const campo of ["data", "nova_data"]) {
+    if (typeof args[campo] !== "string") continue;
+    const corrigida = corrigirAno(args[campo] as string, fuso);
+    if (corrigida !== args[campo]) {
+      console.error(`[agenda] ${nome}: ano corrigido em ${campo}, de ${args[campo]} para ${corrigida}.`);
+      args[campo] = corrigida;
+    }
+  }
   const duracaoArg = Number(args.duracao) || null;
 
   if (nome === "consultar_disponibilidade") {
@@ -573,8 +595,10 @@ export async function executarFerramentaAgenda(admin: SupabaseClient, amb: Ambie
 /** Trecho do system prompt quando a agenda da IA está ligada. */
 export function instrucaoAgenda(politica: PoliticaAgenda, fuso: string, agora = new Date()): string {
   const hoje = formatarQuando(agora, fuso);
+  const p = partesNoFuso(agora, fuso);
+  const iso = `${p.ano}-${String(p.mes).padStart(2, "0")}-${String(p.dia).padStart(2, "0")}`;
   return [
-    `\nAGENDA: você pode marcar reuniões. Agora é ${hoje} (fuso ${fuso}). Atendimento ${politica.start_time} às ${politica.end_time}, duração padrão ${politica.default_duration_minutes} min.`,
+    `\nAGENDA: você pode marcar reuniões. Agora é ${hoje}, data ${iso}, ano ${p.ano} (fuso ${fuso}). Nas ferramentas, use sempre este ano ou o seguinte nas datas AAAA-MM-DD. Atendimento ${politica.start_time} às ${politica.end_time}, duração padrão ${politica.default_duration_minutes} min.`,
     "Fluxo: use consultar_disponibilidade para checar o horário pedido e sugerir alternativas; só chame agendar_reuniao, remarcar_reuniao ou cancelar_reuniao depois que o cliente confirmar com as próprias palavras, copiando a frase dele em `evidencia`.",
     "Quando o cliente confirmar, a chamada da ferramenta de alteração é OBRIGATÓRIA antes da resposta. Consultar disponibilidade NÃO salva reunião.",
     "Nunca diga que uma reunião foi agendada, remarcada ou cancelada sem ter chamado a ferramenta correspondente NESTA rodada e recebido ok: true com reuniao_id. Se isso não aconteceu, diga que não conseguiu concluir e que vai verificar com a equipe.",

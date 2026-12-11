@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { POLITICA_PADRAO, acaoDaAfirmacaoAgenda, agendamentoFoiSalvo, confirmacaoAgendaPermitida, evidenciaConfere, instanteNoFuso, partesNoFuso, sincronizarComCalendario, validarPedido } from "./agenda.ts";
+import { POLITICA_PADRAO, acaoDaAfirmacaoAgenda, agendamentoFoiSalvo, corrigirAno, instrucaoAgenda, confirmacaoAgendaPermitida, evidenciaConfere, instanteNoFuso, partesNoFuso, sincronizarComCalendario, validarPedido } from "./agenda.ts";
 
 const FUSO = "America/Sao_Paulo";
 
@@ -114,4 +114,14 @@ Deno.test("confirmação curta do cliente (ok, sim, pode) vale como evidência",
   // No cancelamento, só quando o próprio cliente pediu para cancelar antes.
   assertEquals(evidenciaConfere("Ok", historico, "cancelar"), false);
   assertEquals(evidenciaConfere("Sim", ["Quero cancelar a reunião", "Sim"], "cancelar"), true);
+});
+
+Deno.test("data com ano passado vira a próxima ocorrência do mesmo dia e mês", () => {
+  const agora = new Date("2026-12-11T19:14:00Z");
+  const fuso = "America/Sao_Paulo";
+  assertEquals(corrigirAno("2025-12-15", fuso, agora), "2026-12-15");
+  assertEquals(corrigirAno("2025-01-05", fuso, agora), "2027-01-05");
+  assertEquals(corrigirAno("2026-12-15", fuso, agora), "2026-12-15");
+  assertEquals(corrigirAno("2027-01-05", fuso, agora), "2027-01-05");
+  assertEquals(instrucaoAgenda(POLITICA_PADRAO, fuso, agora).includes("2026-12-11"), true);
 });
