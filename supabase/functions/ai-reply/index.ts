@@ -27,7 +27,7 @@ import { dentroDoHorario } from "../_shared/horario.ts";
 import { instrucaoDaOrigem, perfilDaOrigem } from "../_shared/perfilOrigem.ts";
 import { contaDaConversa, instrucaoDaConta, zernioAccountIdDaConta } from "../_shared/canal.ts";
 import { FERRAMENTAS_CONHECIMENTO, blocoDeVerdade, buscarConhecimento, carregarFatosCanonicos, registrarDuvida } from "../_shared/conhecimento.ts";
-import { FERRAMENTAS_AGENDA, carregarPolitica, executarFerramentaAgenda, fusoDaOrg, instrucaoAgenda } from "../_shared/agenda.ts";
+import { FERRAMENTAS_AGENDA, agendamentoFoiSalvo, carregarPolitica, confirmacaoAgendaPermitida, executarFerramentaAgenda, fusoDaOrg, instrucaoAgenda } from "../_shared/agenda.ts";
 import { blocoDoLead, lerMemoria } from "../_shared/leadState.ts";
 import { gravarMensagemDoCrm } from "../_shared/envioDoCrm.ts";
 
@@ -756,16 +756,19 @@ Deno.serve(async (req) => {
     };
 
     let duvidaRegistrada = false;
+    let salvamentosAgenda = 0;
     const executarFerramenta = async (nome: string, args: Record<string, unknown>): Promise<string> => {
       if (nome === "mover_etapa") return moverEtapaPelaIA(args);
       if (nome === "buscar_conhecimento") return buscarConhecimento(admin, conversation.org_id, args);
       if (["consultar_disponibilidade", "agendar_reuniao", "remarcar_reuniao", "cancelar_reuniao"].includes(nome)) {
-        return executarFerramentaAgenda(admin, {
+        const resultado = await executarFerramentaAgenda(admin, {
           orgId: conversation.org_id, conversationId: conversation.id, contactId: conversation.contact_id ?? null, dealId: conversation.deal_id ?? null,
           sourceMessageId: lastInbound?.id ?? null,
           mensagensDoLead: ordered.filter((m) => m.direction === "inbound" && m.content).map((m) => m.content as string),
           nomeContato: conversation.channel_contact_name || "cliente",
         }, nome, args);
+        if (nome !== "consultar_disponibilidade" && agendamentoFoiSalvo(resultado)) salvamentosAgenda++;
+        return resultado;
       }
       if (nome === "registrar_duvida") {
         duvidaRegistrada = true;
@@ -837,9 +840,16 @@ Deno.serve(async (req) => {
       tools,
       executarFerramenta,
     });
-    const reply = texto.trim();
+    let reply = texto.trim();
 
     if (!reply) return json({ skipped: "IA não gerou resposta" });
+
+    // A instrução no prompt não basta: se o modelo afirmar sucesso sem uma
+    // gravação com id nesta rodada, a mensagem não sai como confirmação.
+    if (agendaLigada && !confirmacaoAgendaPermitida(reply, salvamentosAgenda)) {
+      console.error(`[ai-reply] confirmação de agenda bloqueada sem reunião salva; conversa ${conversation.id}, mensagem ${lastInbound?.id ?? "desconhecida"}.`);
+      reply = "Não consegui concluir a alteração na agenda agora. Vou verificar com a equipe e retorno por aqui.";
+    }
 
     // Rede de segurança: a IA prometeu confirmar com a equipe mas não chamou
     // registrar_duvida. A promessa ao cliente precisa virar pendência sempre.

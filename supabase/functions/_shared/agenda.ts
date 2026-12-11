@@ -152,6 +152,28 @@ export function tituloSeguro(bruto: unknown, padrao: string): string {
   return t || padrao;
 }
 
+/** Só uma ação com id devolvido pelo banco autoriza a IA a confirmar a alteração. */
+export function agendamentoFoiSalvo(resultado: string): boolean {
+  try {
+    const r = JSON.parse(resultado) as { ok?: unknown; reuniao_id?: unknown };
+    return r.ok === true && typeof r.reuniao_id === "string" && r.reuniao_id.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Detecta afirmações de agenda concluída, não perguntas como "posso confirmar?". */
+export function afirmaAlteracaoDeAgenda(texto: string): boolean {
+  const t = normalizar(texto);
+  return /\bagendad[oa]s?\b|\bremarcad[oa]s?\b|\bcancelad[oa]s?\b|\bmarcad[oa]s?\b/.test(t)
+    || (/confirmad[oa]s?\b/.test(t) && /reuniao|agendamento|horario/.test(t));
+}
+
+/** Trava determinística fora do modelo: texto de sucesso exige uma gravação nesta rodada. */
+export function confirmacaoAgendaPermitida(texto: string, salvamentos: number): boolean {
+  return salvamentos > 0 || !afirmaAlteracaoDeAgenda(texto);
+}
+
 // --- Disponibilidade ----------------------------------------------------------------
 
 async function integracaoDoDono(admin: SupabaseClient, ownerId: string | null): Promise<IntegracaoCalendario | null> {
@@ -234,18 +256,38 @@ export async function sugerirHorarios(
 
 // --- Sincronização com o calendário externo ----------------------------------------------
 
-export async function sincronizarComCalendario(admin: SupabaseClient, appointmentId: string): Promise<void> {
+export interface ResultadoSincronizacao {
+  status: "none" | "synced" | "error";
+  erro: string | null;
+}
+
+async function erroDeSincronizacao(
+  admin: SupabaseClient, appointmentId: string, integracaoId: string | null, msg: string,
+): Promise<ResultadoSincronizacao> {
+  // O grant nunca vai para o log; os ids locais bastam para localizar a falha.
+  console.error(`[agenda] calendário externo falhou; reunião ${appointmentId}, integração ${integracaoId ?? "ausente"}: ${msg}`);
+  await admin.from("appointments").update({ calendar_sync_status: "error", calendar_sync_error: msg }).eq("id", appointmentId);
+  if (integracaoId) await admin.from("calendar_integrations").update({ last_error: msg }).eq("id", integracaoId);
+  return { status: "error", erro: msg };
+}
+
+export async function sincronizarComCalendario(admin: SupabaseClient, appointmentId: string): Promise<ResultadoSincronizacao> {
   const { data: ap } = await admin.from("appointments").select("*, contacts(email, first_name, last_name)").eq("id", appointmentId).maybeSingle();
-  if (!ap) return;
-  const integracao = await integracaoDoDono(admin, ap.owner_id as string | null);
-  if (!integracao) return;
+  if (!ap) return { status: "error", erro: "Reunião não encontrada." };
+  if (!ap.owner_id) return { status: "none", erro: null };
+
+  // Lê a integração no momento da sincronização: após reconectar, todas as
+  // rotas (IA, manual, disponibilidade e webhook) passam a usar o grant novo.
+  const integracao = await integracaoDoDono(admin, ap.owner_id as string);
+  if (!integracao) return erroDeSincronizacao(admin, appointmentId, null, "O responsável não tem um calendário externo conectado e ativo.");
   const cred = await credenciaisNylas(admin, ap.org_id as string);
-  if (!cred) return;
+  if (!cred) return erroDeSincronizacao(admin, appointmentId, integracao.id, "As credenciais do calendário externo não estão configuradas.");
+
   try {
     if (ap.status === "cancelled" || ap.status === "no_show") {
       if (ap.external_event_id) await apagarEvento(cred, integracao, ap.external_event_id as string);
       await admin.from("appointments").update({ calendar_sync_status: "synced", calendar_sync_error: null }).eq("id", appointmentId);
-      return;
+      return { status: "synced", erro: null };
     }
     const contato = ap.contacts as { email?: string | null; first_name?: string; last_name?: string | null } | null;
     const participants = contato?.email ? [{ email: contato.email, name: [contato.first_name, contato.last_name].filter(Boolean).join(" ") || null }] : [];
@@ -258,10 +300,9 @@ export async function sincronizarComCalendario(admin: SupabaseClient, appointmen
       external_event_id: r.externalId, calendar_sync_status: "synced", calendar_sync_error: null, ...(r.meetingUrl && !ap.meeting_url ? { meeting_url: r.meetingUrl } : {}),
     }).eq("id", appointmentId);
     await admin.from("calendar_integrations").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("id", integracao.id);
+    return { status: "synced", erro: null };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    await admin.from("appointments").update({ calendar_sync_status: "error", calendar_sync_error: msg }).eq("id", appointmentId);
-    await admin.from("calendar_integrations").update({ last_error: msg }).eq("id", integracao.id);
+    return erroDeSincronizacao(admin, appointmentId, integracao.id, e instanceof Error ? e.message : String(e));
   }
 }
 
@@ -442,8 +483,17 @@ export async function executarFerramentaAgenda(admin: SupabaseClient, amb: Ambie
         return { ok: false, codigo: ocupado ? "slot_taken" : "insert_failed", resultado: { ok: false, motivo: ocupado ? "esse horário acabou de ser ocupado; ofereça outro" : (error?.message ?? "falha ao gravar") } };
       }
       await sincronizarComCalendario(admin, ap.id);
-      const { data: salvo } = await admin.from("appointments").select("meeting_url").eq("id", ap.id).maybeSingle();
-      return { ok: true, resultado: { ok: true, reuniao_id: ap.id, quando: formatarQuando(v.inicio, fuso), duracao_minutos: v.duracao, ...(salvo?.meeting_url ? { link: salvo.meeting_url } : {}), instrucao: "Confirme ao cliente o dia e horário exatamente como agendado." } };
+      const { data: salvo } = await admin.from("appointments").select("id, meeting_url, calendar_sync_status").eq("id", ap.id).maybeSingle();
+      if (!salvo || salvo.id !== ap.id) return { ok: false, codigo: "save_verify_failed", resultado: { ok: false, motivo: "Não foi possível confirmar a gravação da reunião." } };
+      const externoFalhou = salvo.calendar_sync_status === "error";
+      return { ok: true, resultado: {
+        ok: true, reuniao_id: ap.id, quando: formatarQuando(v.inicio, fuso), duracao_minutos: v.duracao,
+        calendario_externo: salvo.calendar_sync_status,
+        ...(salvo.meeting_url ? { link: salvo.meeting_url } : {}),
+        instrucao: externoFalhou
+          ? "A reunião está salva no CRM. Confirme só dia e horário; não diga que o evento externo ou um link de vídeo foi criado."
+          : "Confirme ao cliente o dia e horário exatamente como agendado.",
+      } };
     }));
   }
 
@@ -461,7 +511,14 @@ export async function executarFerramentaAgenda(admin: SupabaseClient, amb: Ambie
       }).eq("id", atual.id);
       if (error) return { ok: false, codigo: "update_failed", resultado: { ok: false, motivo: error.message } };
       await sincronizarComCalendario(admin, atual.id);
-      return { ok: true, resultado: { ok: true, reuniao_id: atual.id, quando: formatarQuando(v.inicio, fuso), instrucao: "Confirme ao cliente o novo dia e horário." } };
+      const { data: salvo } = await admin.from("appointments").select("id, calendar_sync_status").eq("id", atual.id).maybeSingle();
+      if (!salvo || salvo.id !== atual.id) return { ok: false, codigo: "save_verify_failed", resultado: { ok: false, motivo: "Não foi possível confirmar a gravação da remarcação." } };
+      return { ok: true, resultado: {
+        ok: true, reuniao_id: atual.id, quando: formatarQuando(v.inicio, fuso), calendario_externo: salvo.calendar_sync_status,
+        instrucao: salvo.calendar_sync_status === "error"
+          ? "A remarcação está salva no CRM. Confirme só o novo dia e horário; não afirme que o calendário externo foi atualizado."
+          : "Confirme ao cliente o novo dia e horário.",
+      } };
     }));
   }
 
@@ -472,7 +529,14 @@ export async function executarFerramentaAgenda(admin: SupabaseClient, amb: Ambie
       const { error } = await admin.from("appointments").update({ status: "cancelled", cancel_reason: str(args.motivo) || "Cancelada pelo cliente na conversa", calendar_sync_status: atual.owner_id ? "pending" : "none" }).eq("id", atual.id);
       if (error) return { ok: false, codigo: "update_failed", resultado: { ok: false, motivo: error.message } };
       await sincronizarComCalendario(admin, atual.id);
-      return { ok: true, resultado: { ok: true, reuniao_id: atual.id, instrucao: "Confirme o cancelamento e ofereça remarcar quando fizer sentido." } };
+      const { data: salvo } = await admin.from("appointments").select("id, status, calendar_sync_status").eq("id", atual.id).maybeSingle();
+      if (!salvo || salvo.id !== atual.id || salvo.status !== "cancelled") return { ok: false, codigo: "save_verify_failed", resultado: { ok: false, motivo: "Não foi possível confirmar a gravação do cancelamento." } };
+      return { ok: true, resultado: {
+        ok: true, reuniao_id: atual.id, calendario_externo: salvo.calendar_sync_status,
+        instrucao: salvo.calendar_sync_status === "error"
+          ? "O cancelamento está salvo no CRM. Confirme só o cancelamento no atendimento; não afirme que o evento externo foi apagado."
+          : "Confirme o cancelamento e ofereça remarcar quando fizer sentido.",
+      } };
     }));
   }
   return JSON.stringify({ ok: false, aviso: "Ferramenta desconhecida." });
@@ -484,6 +548,7 @@ export function instrucaoAgenda(politica: PoliticaAgenda, fuso: string, agora = 
   return [
     `\nAGENDA: você pode marcar reuniões. Agora é ${hoje} (fuso ${fuso}). Atendimento ${politica.start_time} às ${politica.end_time}, duração padrão ${politica.default_duration_minutes} min.`,
     "Fluxo: use consultar_disponibilidade para checar o horário pedido e sugerir alternativas; só chame agendar_reuniao, remarcar_reuniao ou cancelar_reuniao depois que o cliente confirmar com as próprias palavras, copiando a frase dele em `evidencia`.",
-    "Nunca diga que a reunião está marcada antes de a ferramenta devolver ok: true.",
+    "Quando o cliente confirmar, a chamada da ferramenta de alteração é OBRIGATÓRIA antes da resposta. Consultar disponibilidade NÃO salva reunião.",
+    "Nunca diga que uma reunião foi agendada, remarcada ou cancelada sem ter chamado a ferramenta correspondente NESTA rodada e recebido ok: true com reuniao_id. Se isso não aconteceu, diga que não conseguiu concluir e que vai verificar com a equipe.",
   ].join("\n");
 }
