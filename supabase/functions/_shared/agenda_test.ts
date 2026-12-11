@@ -111,5 +111,7 @@ Deno.test("confirmação curta do cliente (ok, sim, pode) vale como evidência",
   assertEquals(evidenciaConfere("ok", ["ok", "a", "b", "c"]), false);
   assertEquals(evidenciaConfere("ok", ["não sei, ok talvez"]), false);
   // Não vale para cancelar.
+  // No cancelamento, só quando o próprio cliente pediu para cancelar antes.
   assertEquals(evidenciaConfere("Ok", historico, "cancelar"), false);
+  assertEquals(evidenciaConfere("Sim", ["Quero cancelar a reunião", "Sim"], "cancelar"), true);
 });

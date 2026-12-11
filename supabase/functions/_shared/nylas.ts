@@ -69,6 +69,11 @@ export async function nylasFetch<T = Record<string, unknown>>(apiKey: string, ur
     const texto = await resp.text();
     if (!resp.ok) {
       const corpo = (() => { try { return JSON.parse(texto); } catch { return null; } })() as { error?: { message?: string } } | null;
+      // Status e corpo exatos da resposta ficam no log; o grant e a chave nunca.
+      const rota = url.replace(/^https?:\/\/[^/]+/, "").replace(/\/grants\/[^/?]+/, "/grants/***").split("?")[0];
+      const grant = url.match(/\/grants\/([^/?]+)/)?.[1];
+      const corpoLog = (grant ? texto.split(grant).join("***") : texto).slice(0, 600);
+      console.error(`[nylas] ${init.method ?? "GET"} ${rota} respondeu ${resp.status}: ${corpoLog || "(corpo vazio)"}`);
       throw new ErroNylas(resp.status, corpo?.error?.message ?? `Nylas respondeu ${resp.status}`);
     }
     return (texto ? JSON.parse(texto) : {}) as T;

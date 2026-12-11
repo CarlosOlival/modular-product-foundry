@@ -147,8 +147,11 @@ export function evidenciaConfere(evidencia: unknown, mensagensDoLead: string[], 
   const e = normalizar(String(evidencia ?? ""));
   // Resposta curta ("ok", "sim", "pode") vale quando é a mensagem inteira do
   // lead, entre as últimas: é como o cliente responde a "posso confirmar?".
-  if (acao === "confirmar" && CONFIRMACAO_CURTA.test(semPontuacao(e))) {
-    return mensagensDoLead.slice(-MENSAGENS_CONFIRMACAO_CURTA).some((m) => semPontuacao(normalizar(m)) === semPontuacao(e));
+  // No cancelamento, só vale se o próprio cliente pediu para cancelar pouco antes.
+  if (CONFIRMACAO_CURTA.test(semPontuacao(e))) {
+    const recentes = mensagensDoLead.slice(-MENSAGENS_EVIDENCIA).map(normalizar);
+    if (acao === "cancelar" && !recentes.some((m) => INTENCAO_CANCELAR.test(m))) return false;
+    return recentes.slice(-MENSAGENS_CONFIRMACAO_CURTA).some((m) => semPontuacao(m) === semPontuacao(e));
   }
   if (e.length < MIN_EVIDENCIA) return false;
   const intencao = acao === "cancelar" ? INTENCAO_CANCELAR : INTENCAO_CONFIRMAR;
